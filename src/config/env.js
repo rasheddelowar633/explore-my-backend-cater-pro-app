@@ -57,6 +57,11 @@ export const env = Object.freeze({
   SSLC_STORE_PASSWORD: readEnv("SSLC_STORE_PASSWORD"),
   SSLC_SANDBOX: readEnv("SSLC_SANDBOX", "true").toLowerCase() !== "false",
 
+  /** Comma-separated list of extra CORS origins, already trimmed. */
+  get EXTRA_TRUSTED_ORIGINS() {
+    return extraOrigins;
+  },
+
   isProduction: process.env.NODE_ENV === "production",
 });
 

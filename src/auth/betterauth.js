@@ -13,12 +13,16 @@ import { betterAuth } from "better-auth";
 import { mongodbAdapter } from "better-auth/adapters/mongodb";
 import { jwt } from "better-auth/plugins";
 import { getClient } from "../config/db.js";
-import { env } from "./env.js";
+import { env } from "../config/env.js";
 
 export const auth = betterAuth({
   baseURL: env.BETTER_AUTH_URL,
   secret: env.BETTER_AUTH_SECRET,
-  database: mongodbAdapter(getClient()),
+
+  // Pass MongoDB Db instance, not MongoClient.
+  // Uses the same shared MongoClient.
+  database: mongodbAdapter(getClient().db()),
+
   plugins: [
     jwt({
       jwt: {
@@ -33,12 +37,35 @@ export const auth = betterAuth({
       },
     }),
   ],
-  socialProviders: {
-    google: {
-      clientId: env.GOOGLE_CLIENT_ID,
-      clientSecret: env.GOOGLE_CLIENT_SECRET,
-    },
+
+  // Browser requests arrive with the CLIENT's origin (the Next.js app proxies
+  // /api/* to us), so the client origin must be trusted for BetterAuth's
+  // CSRF/origin checks — otherwise sign-in with a session cookie 403s.
+  trustedOrigins: [
+    env.AUTH_ORIGIN,
+    env.CLIENT_URL,
+    ...(Array.isArray(env.EXTRA_TRUSTED_ORIGINS) ? env.EXTRA_TRUSTED_ORIGINS : []),
+  ],
+
+  // Email/password sign-in + sign-up (README: email/password + Google login).
+  emailAndPassword: {
+    enabled: true,
+    minPasswordLength: 8,
   },
+
+  // Google is only registered when credentials exist — otherwise BetterAuth
+  // warns at boot and the button would hit an unconfigured provider.
+  ...(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
+    ? {
+        socialProviders: {
+          google: {
+            clientId: env.GOOGLE_CLIENT_ID,
+            clientSecret: env.GOOGLE_CLIENT_SECRET,
+          },
+        },
+      }
+    : {}),
+
   user: {
     additionalFields: {
       role: { defaultValue: "customer", input: false },
@@ -51,8 +78,9 @@ export const auth = betterAuth({
       status: { defaultValue: "active", input: false },
     },
   },
+
   session: {
-    expiresIn: 60 * 60 * 24 * 30, // 30 days cookie session
+    expiresIn: 60 * 60 * 24 * 30,
     updateAge: 60 * 60 * 24,
   },
 });
