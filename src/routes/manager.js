@@ -41,7 +41,9 @@ import { normalizeMenuItems, publicDoc, toObjectId } from "../utils/transform.js
 
 const router = Router();
 
-router.use(requireAuth, requireRole("manager"));
+// Scoped to /manager/* — a blanket router.use would also gate routes mounted
+// after this router (e.g. /api/admin/*) since every router is mounted at /api.
+router.use("/manager", requireAuth, requireRole("manager"));
 
 /** Helper: the manager's own ObjectId. */
 const managerIdOf = (req) => toObjectId(req.user.id);

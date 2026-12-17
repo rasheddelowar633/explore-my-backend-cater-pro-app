@@ -32,7 +32,10 @@ import { publicDoc, toObjectId } from "../utils/transform.js";
 
 const router = Router();
 
-router.use(requireAuth);
+// Scoped to this router's own route prefixes (/bookings*, /customer/*) so the
+// public routes mounted after it (e.g. /api/ai/assistant) are not 401'd.
+router.use("/bookings", requireAuth);
+router.use("/customer", requireAuth);
 
 /* -------------------------------------------------- POST /api/bookings */
 router.post(

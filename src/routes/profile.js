@@ -17,7 +17,9 @@ import { sanitizeUser, toObjectId } from "../utils/transform.js";
 
 const router = Router();
 
-router.use(requireAuth);
+// Scoped to /profile/* — a blanket use would 401 requests for later routers
+// (e.g. the public POST /api/ai/assistant) since all routers share the /api mount.
+router.use("/profile", requireAuth);
 
 /** Fields every role may edit on their own profile. */
 const BASE_FIELDS = ["name", "phone", "address", "image"];

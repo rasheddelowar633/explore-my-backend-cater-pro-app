@@ -38,7 +38,9 @@ import { normalizeMenuItems, publicDoc, sanitizeUser, toObjectId } from "../util
 
 const router = Router();
 
-router.use(requireAuth, requireRole("admin"));
+// Scoped to /admin/* so it only guards this router's own routes (all routers
+// are mounted at /api, so a blanket use would leak into later routers).
+router.use("/admin", requireAuth, requireRole("admin"));
 
 /* ------------------------------------------------------------ helpers */
 
