@@ -1,5 +1,5 @@
-/**
- * BetterAuth instance (CONTRACT §3).
+﻿/**
+ * BetterAuth instance (CONTRACT Â§3).
  *
  * - mongodbAdapter on the shared native MongoClient (no mongoose).
  * - jwt() plugin: mints 7d bearer tokens with the user's role in the payload,
@@ -16,7 +16,7 @@ import { getClient } from "../config/db.js";
 import { env } from "../config/env.js";
 
 export const auth = betterAuth({
-  baseURL: env.BETTER_AUTH_URL,
+  baseURL: env.CLIENT_URL,
   secret: env.BETTER_AUTH_SECRET,
 
   // Pass MongoDB Db instance, not MongoClient.
@@ -40,7 +40,7 @@ export const auth = betterAuth({
 
   // Browser requests arrive with the CLIENT's origin (the Next.js app proxies
   // /api/* to us), so the client origin must be trusted for BetterAuth's
-  // CSRF/origin checks — otherwise sign-in with a session cookie 403s.
+  // CSRF/origin checks â€” otherwise sign-in with a session cookie 403s.
   trustedOrigins: [
     env.AUTH_ORIGIN,
     env.CLIENT_URL,
@@ -53,7 +53,7 @@ export const auth = betterAuth({
     minPasswordLength: 8,
   },
 
-  // Google is only registered when credentials exist — otherwise BetterAuth
+  // Google is only registered when credentials exist â€” otherwise BetterAuth
   // warns at boot and the button would hit an unconfigured provider.
   ...(env.GOOGLE_CLIENT_ID && env.GOOGLE_CLIENT_SECRET
     ? {
@@ -84,3 +84,4 @@ export const auth = betterAuth({
     updateAge: 60 * 60 * 24,
   },
 });
+

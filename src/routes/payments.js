@@ -1,10 +1,10 @@
-/**
- * Payment endpoints — CONTRACT §6 "Payments".
+﻿/**
+ * Payment endpoints â€” CONTRACT Â§6 "Payments".
  *
  * Pay-after-completion model (README "Payment Integration"):
  *   - a payment can only be initiated for a `completed` booking that is not
  *     already paid (unpaid / retryable after a failed attempt);
- *   - the amount always comes from the booking document — never the client;
+ *   - the amount always comes from the booking document â€” never the client;
  *   - `paid` is set ONLY after server-side gateway verification
  *     (SSLCommerz validator API or the demo flow);
  *   - one successful payment per booking (idempotent).
@@ -67,7 +67,7 @@ async function markFailed(txn, gatewayPayload = null) {
 
   const bookingId = toObjectId(txn.bookingId);
   if (bookingId) {
-    // Only touch the booking while it is still unpaid — never overwrite `paid`.
+    // Only touch the booking while it is still unpaid â€” never overwrite `paid`.
     await collections.bookings.updateOne(
       { _id: bookingId, paymentStatus: { $in: ["unpaid", "failed"] } },
       { $set: { paymentStatus: "failed", updatedAt: now } }
@@ -79,24 +79,52 @@ async function markFailed(txn, gatewayPayload = null) {
  * Server-side verification with the SSLCommerz validator API.
  * @returns {Promise<{ valid: boolean, payload: object }>}
  */
-async function verifyWithSslcommerz(valId, txnId) {
+async function verifyWithSslcommerz(valId, txn) {
   const url = new URL(
     `${SSLC_BASE()}/validator/api/validationserverAPI.php`
   );
+
   url.searchParams.set("val_id", valId);
   url.searchParams.set("store_id", env.SSLC_STORE_ID);
   url.searchParams.set("store_passwd", env.SSLC_STORE_PASSWORD);
   url.searchParams.set("format", "json");
 
   const response = await fetch(url, { method: "GET" });
+
   if (!response.ok) {
     throw new Error(`Gateway responded with HTTP ${response.status}`);
   }
+
   const data = await response.json();
 
-  const statusOk = data.status === "VALID" || data.status === "VALIDATED";
-  const tranOk = !data.tran_id || data.tran_id === txnId;
-  return { valid: statusOk && tranOk, payload: data };
+  const statusOk =
+    data.status === "VALID" || data.status === "VALIDATED";
+
+  const tranOk = data.tran_id === txn.txnId;
+  const valOk = data.val_id === valId;
+
+  const gatewayAmount = Number(data.amount);
+  const expectedAmount = Number(txn.amount);
+
+  const amountOk =
+    Number.isFinite(gatewayAmount) &&
+    Number.isFinite(expectedAmount) &&
+    Math.round(gatewayAmount * 100) ===
+      Math.round(expectedAmount * 100);
+
+  const currencyOk =
+    String(data.currency || "").toUpperCase() ===
+    String(txn.currency || "").toUpperCase();
+
+  return {
+    valid:
+      statusOk &&
+      tranOk &&
+      valOk &&
+      amountOk &&
+      currencyOk,
+    payload: data,
+  };
 }
 
 /**
@@ -179,7 +207,7 @@ router.post(
       );
     }
 
-    // One successful payment per booking — refuse to create a second payer flow.
+    // One successful payment per booking â€” refuse to create a second payer flow.
     const alreadyPaid = await collections.transactions.findOne({
       bookingId,
       status: "paid",
@@ -188,7 +216,40 @@ router.post(
       return conflict(res, "This booking has already been paid");
     }
 
+    const paymentAmount = Number(booking.totalAmount);
+
+    if (
+      !Number.isFinite(paymentAmount) ||
+      paymentAmount < 10 ||
+      paymentAmount > 500000
+    ) {
+      return badRequest(
+        res,
+        "Payment amount must be between BDT 10 and BDT 500000."
+      );
+    }
+
     const mode = resolvePaymentMode();
+
+    if (env.isProduction && mode === "demo") {
+      return sendError(
+        res,
+        503,
+        "Demo payments are disabled in production. Configure SSLCommerz."
+      );
+    }
+
+    if (
+      mode === "sslcommerz" &&
+      (!env.SSLC_STORE_ID || !env.SSLC_STORE_PASSWORD)
+    ) {
+      return sendError(
+        res,
+        503,
+        "SSLCommerz credentials are not configured."
+      );
+    }
+
     const txnId = generateTxnId();
     const now = new Date();
 
@@ -198,7 +259,7 @@ router.post(
       customerId: toObjectId(req.user.id),
       customerName: booking.customerName ?? req.user.name,
       managerId: booking.managerId ?? null,
-      amount: booking.totalAmount, // server-computed amount — never the client's
+      amount: Number(paymentAmount.toFixed(2)), // server-computed amount â€” never the client's
       currency: "BDT",
       method: mode === "demo" ? "demo" : "sslcommerz",
       gateway: mode === "demo" ? "demo" : "sslcommerz",
@@ -227,6 +288,7 @@ router.post(
       success_url: `${env.CLIENT_URL}/payment/success?txn=${txnId}`,
       fail_url: `${env.CLIENT_URL}/payment/fail?txn=${txnId}`,
       cancel_url: `${env.CLIENT_URL}/payment/cancel?txn=${txnId}`,
+      ipn_url: `${env.BETTER_AUTH_URL}/api/payments/ipn`,
       cus_name: booking.customerName || req.user.name || "Customer",
       cus_email: booking.customerEmail || req.user.email || "",
       cus_add1: booking.location || "Dhaka, Bangladesh",
@@ -301,7 +363,7 @@ router.post(
     const booking = bookingId ? await collections.bookings.findOne({ _id: bookingId }) : null;
     if (!booking) return notFound(res, "Booking not found");
 
-    // Owner or admin only — nobody else may confirm a payment.
+    // Owner or admin only â€” nobody else may confirm a payment.
     const isOwner = String(booking.customerId) === req.user.id;
     if (!isOwner && req.user.role !== "admin") {
       return forbidden(res, "You can only verify your own payments");
@@ -328,7 +390,7 @@ router.post(
 
     let result;
     try {
-      result = await verifyWithSslcommerz(valId, txnId);
+      result = await verifyWithSslcommerz(valId, txn);
     } catch (err) {
       console.error(`[payments] validation error for ${txnId}:`, err.message);
       // Transient gateway problem: keep the transaction pending so the
@@ -337,11 +399,9 @@ router.post(
     }
 
     if (!result.valid) {
-      const updated = await applyVerification(txn, false, result.payload);
       return res.status(400).json({
         success: false,
-        message: "Payment verification failed",
-        booking: publicDoc(updated),
+        message: "Payment verification failed. Transaction remains unpaid.",
       });
     }
 
@@ -380,14 +440,18 @@ router.post(
 
     let result;
     try {
-      result = await verifyWithSslcommerz(valId, txnId);
+      result = await verifyWithSslcommerz(valId, txn);
     } catch (err) {
       console.error(`[payments] IPN verification error for ${txnId}:`, err.message);
       return sendError(res, 502, "Verification failed");
     }
 
-    await applyVerification(txn, result.valid, result.payload);
-    return sendOk(res, { received: true, valid: result.valid });
+    if (!result.valid) {
+      return sendError(res, 400, "IPN transaction verification failed");
+    }
+
+    await applyVerification(txn, true, result.payload);
+    return sendOk(res, { received: true, valid: true });
   })
 );
 
@@ -418,3 +482,5 @@ router.get(
 );
 
 export default router;
+
+
