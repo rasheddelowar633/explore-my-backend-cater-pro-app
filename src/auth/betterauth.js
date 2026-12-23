@@ -16,7 +16,7 @@ import { getClient } from "../config/db.js";
 import { env } from "../config/env.js";
 
 export const auth = betterAuth({
-  baseURL: env.CLIENT_URL,
+  baseURL: env.BETTER_AUTH_URL,
   secret: env.BETTER_AUTH_SECRET,
 
   // Pass MongoDB Db instance, not MongoClient.
@@ -84,4 +84,5 @@ export const auth = betterAuth({
     updateAge: 60 * 60 * 24,
   },
 });
+
 
